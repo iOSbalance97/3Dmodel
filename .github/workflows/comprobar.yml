@@ -1,0 +1,24 @@
+name: Comprobar el motor
+on:
+  push: { branches: [motor], paths: ["motor/*.py", ".github/workflows/comprobar.yml"] }
+permissions: { contents: read }
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy: { fail-fast: false, matrix: { bits: [4, 8] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: |
+          set -e
+          git clone -q --depth 1 https://github.com/VAST-AI-Research/TripoSG
+          for f in Michelle Soldier; do curl -sfLo $f.glb https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/$f.glb; done
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "mlx[cpu]==0.33.0" safetensors "diffusers==0.32.2" "transformers==4.48.3" "huggingface_hub<0.30" accelerate einops scipy scikit-image pillow tqdm jaxtyping typeguard trimesh peft==0.14.0 "numpy<2.3" opencv-python-headless
+          sh pruebas/compilar.sh
+      - run: python motor/comprobar.py ${{ matrix.bits }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "comparativa-${{ matrix.bits }}bits", path: salida }

@@ -1,6 +1,6 @@
 name: Ensayo del motor
 on:
-  push: { branches: [motor], paths: ["motor/ensayo.py", ".github/workflows/ensayo.yml"] }
+  push: { branches: [motor], paths: ["motor/ensayo.py"] }
 permissions: { contents: read }
 jobs:
   ensayo:
