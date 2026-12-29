@@ -1,0 +1,41 @@
+name: Molde3D
+options:
+  bundleIdPrefix: com.iosbalance97
+  deploymentTarget: { iOS: "17.0" }
+  createIntermediateGroups: true
+packages:
+  TripoSR:
+    url: https://github.com/signalnotnoise/triposr-mlx-swift.git
+    exactVersion: 0.2.0
+targets:
+  Molde3D:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - path: Nucleo
+        excludes: ["**/*.md"]
+    dependencies:
+      - { package: TripoSR, product: TripoSRRuntime }
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Molde3D
+        CFBundleDevelopmentRegion: es
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.iosbalance97.molde3d
+        SWIFT_VERSION: "5"
+        TARGETED_DEVICE_FAMILY: "1"
+        CLANG_CXX_LANGUAGE_STANDARD: gnu++17
+        SWIFT_OBJC_BRIDGING_HEADER: App/Puente.h
+        HEADER_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/Nucleo", "$(SRCROOT)/Nucleo/include", "$(SRCROOT)/Nucleo/terceros"]
+        CODE_SIGNING_ALLOWED: "NO"
+        GCC_OPTIMIZATION_LEVEL: "3"
