@@ -28,3 +28,4 @@ let e = try TripoSG.volumen(128) { (p: [Float]) -> [Float] in
 let dentro = Double(e.valores.filter { $0 > 0 }.count), celda: Double = 2.01 / 128
 let vol = dentro * celda * celda * celda
 print("esfera", e.n, "volumen", vol, "esperado", 1.4368)
+// Se ejecuta en GitHub con los pesos reales.

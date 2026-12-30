@@ -31,3 +31,4 @@ for nm, br, g in (('Michelle', 45, 0), ('Soldier', -45, 1)):
             e, eg = q.error(m, a), q.error(m, gira(a)); print('CALIDAD', nm, et, 'cuerpo %.2f (girado %.2f) cabeza %.2f relieve %.1f relieve_cabeza %.1f' % (e, eg, q.error(cab(m), cab(a)), ang(a, m), ang(a, m, .84)), flush=True)
         i = Image.fromarray(pinta(a)); ImageDraw.Draw(i).text((10, 10), et, fill=(255, 200, 0)); fs.append(np.array(i))
     Image.fromarray(np.concatenate(fs)).save(f'salida/comparativa_{nm}.png')
+# Segunda medición: con ajuste a contornos.

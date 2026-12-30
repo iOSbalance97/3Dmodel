@@ -549,6 +549,41 @@ struct Constructor {
         return X + acota(B.first + t * (B.second - B.first) - X, -0.06f, 0.06f);
     }
 
+    // Mueve la forma de la IA hasta que sus contornos coincidan con los dibujos, sin perder el
+    // relieve: el desplazamiento es suave a lo largo del cuerpo.
+    void ajustarAContornos() {
+        auto mapa = [&](int W, float c, const std::vector<std::vector<std::pair<float, float>>> &de, std::function<std::vector<std::pair<float, float>>(float)> a) {
+            Mapa d(W, NY), w(W, NY);
+            for (int y = 0; y < NY; y++) {
+                auto b = a((y - pad + 0.5f) / N); if (de[y].empty() || b.empty()) continue;
+                for (auto &t : de[y]) {
+                    // Su pareja es el tramo del dibujo con el que más se solapa, y solo si se parecen.
+                    float mejor = 0; std::pair<float, float> q{0, 0};
+                    for (auto &u : b) { float o = std::min(t.second, u.second) - std::max(t.first, u.first); if (o > mejor) { mejor = o; q = u; } }
+                    float at = t.second - t.first, aq = q.second - q.first;
+                    if (mejor <= 0 || aq < at * 0.6f || aq > at * 1.6f || std::max(std::abs(q.first - t.first), std::abs(q.second - t.second)) > 0.05f) continue;
+                    float peso = de[y].size() == b.size() ? 1.f : 0.3f;
+                    for (int x = std::max(0, (int)(t.first * N + c) - 3); x <= std::min(W - 1, (int)(t.second * N + c) + 3); x++) {
+                        float k = acota(((x - c) / N - t.first) / std::max(1e-5f, at), 0, 1);
+                        d(x, y) = ((q.first - t.first) * (1 - k) + (q.second - t.second) * k) * N; w(x, y) = peso;
+                    }
+                }
+            }
+            for (auto &q : w.d) q += 1e-6f;
+            difumina(d, w, 2.5f, N * 0.022f); return d;
+        };
+        Mapa dx = mapa(NX, cx, tF, [&](float t) { return tramos(V[0], t, false); }), dz;
+        if (hayLado) {   // de perfil solo cuentan los extremos
+            std::vector<std::vector<std::pair<float, float>>> e(NY); for (int y = 0; y < NY; y++) if (!tL[y].empty()) e[y] = {{tL[y].front().first, tL[y].back().second}};
+            dz = mapa(NZ, cz, e, [&](float t) { std::vector<std::pair<float, float>> r; float a = 0, b = 0; int k = 0;
+                for (int i = 2; i < 4; i++) if (V[i].hay) { auto q = tramos(V[i], t, i == 2); if (!q.empty()) { a += q.front().first; b += q.back().second; k++; } }
+                if (k) r.push_back({a / k, b / k}); return r; });
+        }
+        for (auto &p : pos) { float x = p.x, z = p.z; p.x += dx.bil(x, p.y); if (hayLado) p.z += dz.bil(z, p.y); }
+        // Los perfiles pasan a ser los del dibujo.
+        for (int y = 0; y < NY; y++) { float t = (y - pad + 0.5f) / N; auto a = tramos(V[0], t, false); if (!a.empty() && a.size() == tF[y].size()) tF[y] = a; if (hayLado) for (int i = 2; i < 4; i++) if (V[i].hay) { auto q = tramos(V[i], t, i == 2); if (!q.empty()) tL[y] = q; } }
+    }
+
     void mallar() {   // redes de superficie
         std::vector<int32_t> id(campo.size(), -1);
         auto I = [&](int x, int y, int z) { return ((size_t)z * NY + y) * NX + x; };
@@ -898,7 +933,8 @@ static MoldeModelo *construye(const MoldeVista *vs, int32_t n, const float *punt
     c->siluetas(); c->perfilLateral(); c->zonaBrazos(); c->relieveBase();
     for (int i = 0; i < nr; i++) c->aplicarRelieve(rel[i]);
     if (!campo || !c->usarCampo(*campo)) { if (campo) return nullptr; c->volumen(); }
-    c->mallar(); c->simplificar();
+    c->mallar(); if (c->conCampo) c->ajustarAContornos();
+    c->simplificar();
     if (c->idx.empty()) return nullptr;
     c->vistasQueFaltan();
     auto m = std::make_unique<MoldeModelo>();
