@@ -35,4 +35,4 @@ jobs:
         with: { name: Molde3D, path: "Molde3D.ipa\ncompilacion.log" }
       - name: Publicar
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "v0.2.1-${{ github.run_number }}" Molde3D.ipa --title "Molde3D 0.2.1 (${{ github.run_number }})" --notes "IPA sin firmar para SideStore."
+        run: gh release create "v0.2.2-${{ github.run_number }}" Molde3D.ipa --title "Molde3D 0.2.2 (${{ github.run_number }})" --notes "IPA sin firmar para SideStore."

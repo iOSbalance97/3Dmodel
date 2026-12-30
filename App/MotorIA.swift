@@ -41,13 +41,18 @@ enum MotorIA {
         return h.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    static func esculpir(_ frente: Imagen, alta: Bool, semilla: UInt64, parar: Parada, progreso: @escaping @Sendable (Double) -> Void) throws -> (valores: [Float], n: Int) {
+    static func esculpir(_ frente: Imagen, calidad: Calidad, semilla: UInt64, parar: Parada, progreso: @escaping @Sendable (Double) -> Void) throws -> (valores: [Float], n: Int) {
         let libre = Int64(os_proc_available_memory())
         guard libre > 2_300_000_000 else {
             throw ErrorMolde.texto("iOS solo deja \(libre / 1_000_000) MB a la app y el motor necesita unos 2.300. Cierra otras apps, sobre todo juegos, y vuelve a probar.")
         }
         var o = TripoSG.Opciones()
-        o.tokens = alta ? 2048 : 1024; o.pasos = alta ? 25 : 16; o.semilla = semilla
+        switch calidad {
+        case .rapida: o.tokens = 1024; o.pasos = 16; o.guiaHasta = 0.6
+        case .alta: o.tokens = 2048; o.pasos = 25; o.guiaHasta = 1
+        case .maxima: o.tokens = 2048; o.pasos = 50; o.guiaHasta = 1   // los ajustes del modelo original
+        }
+        o.semilla = semilla
         return try TripoSG.generar(px: entrada(frente), carpeta: carpeta, opciones: o, parar: { parar.pedida }, progreso: progreso)
     }
 
@@ -79,6 +84,11 @@ enum MotorIA {
         } }
         return s
     }
+}
+
+enum Calidad: String, CaseIterable, Identifiable, Sendable {
+    case rapida = "Rápida", alta = "Alta", maxima = "Máxima"
+    var id: String { rawValue }
 }
 
 /// Aviso de cancelación que se puede leer desde el hilo de cálculo.

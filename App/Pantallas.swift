@@ -101,7 +101,8 @@ struct Inicio: View {
         } else if t.iaLista {
             Toggle("Esculpir con IA", isOn: $t.ajustes.usarIA)
             if t.ajustes.usarIA {
-                Picker("Calidad", selection: $t.ajustes.alta) { Text("Normal").tag(false); Text("Alta (más lenta)").tag(true) }
+                Picker("Calidad", selection: $t.ajustes.calidad) { ForEach(Calidad.allCases) { Text($0.rawValue).tag($0) } }
+                Text("«Rápida» es solo para probar. «Máxima» usa los ajustes del modelo original y es bastante más lenta: mejor con el iPhone cargando.").font(.footnote).foregroundStyle(.secondary)
                 Button("Probar otra variante") { t.ajustes.semilla = UInt64.random(in: 1...9999) }
                 Text("Variante \(String(t.ajustes.semilla)). Si no te convence el resultado, cambia de variante y créalo otra vez.").font(.footnote).foregroundStyle(.secondary)
             }

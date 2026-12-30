@@ -33,7 +33,7 @@ struct Malla: Sendable {
 struct Ajustes: Sendable {
     var recorte: Recorte = .automatico
     var usarIA = true
-    var alta = false
+    var calidad = Calidad.maxima
     var semilla: UInt64 = 42
     var triangulos = 30_000
     var altura = 1.75
@@ -158,8 +158,14 @@ final class Taller: ObservableObject {
             let p = Parada(); parada = p
             ocupado = "Esculpiendo el personaje…\nTarda unos minutos. No salgas de la app."; avance = 0
             do {
-                let aviso: @Sendable (Double) -> Void = { [weak self] v in Task { @MainActor in if self?.avance != nil { self?.avance = v } } }
-                campo = try await Task.detached(priority: .userInitiated) { try MotorIA.esculpir(frente, alta: aj.alta, semilla: aj.semilla, parar: p, progreso: aviso) }.value
+                let aviso: @Sendable (Double) -> Void = { [weak self] v in Task { @MainActor in
+                    guard let self, self.avance != nil else { return }
+                    self.avance = v
+                    guard v > 0.08, v < 0.75, !p.pedida else { return }
+                    let quedan = Int((Date().timeIntervalSince(inicio) * (1 - v) / v / 60).rounded(.up))
+                    self.ocupado = "Esculpiendo el personaje…\nQuedan unos \(quedan) min. No salgas de la app."
+                } }
+                campo = try await Task.detached(priority: .userInitiated) { try MotorIA.esculpir(frente, calidad: aj.calidad, semilla: aj.semilla, parar: p, progreso: aviso) }.value
             } catch {
                 if p.pedida { return false }
                 self.error = error.localizedDescription; return false
@@ -171,7 +177,7 @@ final class Taller: ObservableObject {
         do {
             malla = try await Task.detached(priority: .userInitiated) { try Self.construir(usadas, pts, forma, aj) }.value
             let t = Int(Date().timeIntervalSince(inicio))
-            nota = (forma == nil ? "Hecho sin IA, solo con siluetas" : "TripoSG, calidad \(aj.alta ? "alta" : "normal"), variante \(aj.semilla)") + ", en \(t / 60) min \(t % 60) s"
+            nota = (forma == nil ? "Hecho sin IA, solo con siluetas" : "TripoSG, calidad \(aj.calidad.rawValue.lowercased()), variante \(aj.semilla)") + ", en \(t / 60) min \(t % 60) s"
             return true
         } catch { self.error = error.localizedDescription; return false }
     }
