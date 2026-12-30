@@ -108,7 +108,7 @@ public enum TripoSG {
         return (t[.ellipsis, 0..<128], t[.ellipsis, 128...])
     }
 
-    /// Valor de la forma en `n` puntos (x, y, z seguidos): positivo dentro.
+    /// Valor de la forma en `n` puntos (x, y, z seguidos), como el original: positivo FUERA.
     static func campo(_ p: Pesos, _ kv: (MLXArray, MLXArray), _ pts: [Float]) -> [Float] {
         let n = pts.count / 3, x = MLXArray(pts, [n, 3])
         let e = (x.reshaped([n, 3, 1]) * MLXArray((0..<8).map { Float(1 << $0) }, [1, 1, 8])).reshaped([n, 24])
@@ -158,7 +158,7 @@ public enum TripoSG {
         Memory.clearCache()
         return try autoreleasepool {
             let p = try Pesos(carpeta.appendingPathComponent("forma.safetensors")), kv = forma(p, x.asType(.float16))
-            return try volumen(o.resolucion, parar: parar, progreso: { progreso(0.75 + 0.25 * $0) }) { campo(p, kv, $0) }
+            return try volumen(o.resolucion, parar: parar, progreso: { progreso(0.75 + 0.25 * $0) }) { campo(p, kv, $0).map { -$0 } }
         }
     }
 

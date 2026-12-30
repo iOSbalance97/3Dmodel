@@ -54,20 +54,34 @@ int32_t molde_quitar_fondo(uint8_t *p, int32_t W, int32_t H) {
         if (y > 0) prueba(i - W, q);
         if (y < H - 1) prueba(i + W, q);
     }
+    // Con un fondo de color vivo (croma) se puede ser más tolerante sin comerse la ropa.
+    const bool croma = std::max({med[0], med[1], med[2]}) - std::min({med[0], med[1], med[2]}) > 90;
+    const int tolHueco = croma ? 45 : 8;
     // Huecos cerrados del color exacto del fondo (entre brazo y cuerpo, entre piernas),
     // solo si son grandes, para no agujerear ojos o ropa del mismo color.
     std::vector<uint8_t> visto(fondo);
     size_t minimo = std::max<size_t>(60, (size_t)W * H / 6000);
     for (int32_t s = 0; s < W * H; s++) {
-        if (visto[s] || dif(s, med) > 8) continue;
+        if (visto[s] || dif(s, med) > tolHueco) continue;
         std::vector<int32_t> reg{s};
         visto[s] = 1;
         for (size_t k = 0; k < reg.size(); k++) {
             int32_t i = reg[k]; int x = i % W, y = i / W;
             int32_t v[4] = {x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1};
-            for (int32_t j : v) if (j >= 0 && !visto[j] && dif(j, med) <= 8) { visto[j] = 1; reg.push_back(j); }
+            for (int32_t j : v) if (j >= 0 && !visto[j] && dif(j, med) <= tolHueco) { visto[j] = 1; reg.push_back(j); }
         }
         if (reg.size() >= minimo) for (int32_t i : reg) fondo[i] = 1;
+    }
+    if (croma) {   // pelar el borde teñido: píxeles que son mezcla de figura y fondo
+        float g = (med[0] + med[1] + med[2]) / 3.f, u[3], n = 0;
+        for (int k = 0; k < 3; k++) { u[k] = med[k] - g; n += u[k] * u[k]; }
+        auto tinte = [&](int32_t i) { const uint8_t *q = p + (size_t)i * 4; float m = (q[0] + q[1] + q[2]) / 3.f; return ((q[0] - m) * u[0] + (q[1] - m) * u[1] + (q[2] - m) * u[2]) / n; };
+        int pasos = std::max(2, std::min(W, H) / 400);
+        for (int t = 0; t < pasos; t++) {
+            std::vector<int32_t> fuera;
+            for (int y = 1; y < H - 1; y++) for (int x = 1; x < W - 1; x++) { int32_t i = y * W + x; if (!fondo[i] && (fondo[i - 1] || fondo[i + 1] || fondo[i - W] || fondo[i + W]) && tinte(i) > 0.3f) fuera.push_back(i); }
+            for (int32_t i : fuera) fondo[i] = 1;
+        }
     }
     size_t dentro = 0;
     for (int64_t i = 0; i < (int64_t)W * H; i++) dentro += !fondo[i];

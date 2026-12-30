@@ -507,7 +507,11 @@ struct Constructor {
 
     bool usarCampo(const MoldeCampo &c) {
         int n = c.n; if (n < 32 || !c.valores) return false;
-        auto C = [&](int x, int y, int z) { return c.valores[((size_t)x * n + y) * n + z]; };
+        // El borde del volumen siempre es exterior: si sale positivo, el signo viene al revés.
+        size_t mas = 0, tot = 0;
+        for (int a = 0; a < n; a++) for (int b = 0; b < n; b++) for (size_t i : {((size_t)0 * n + a) * n + b, ((size_t)(n - 1) * n + a) * n + b, ((size_t)a * n + 0) * n + b, ((size_t)a * n + n - 1) * n + b}) { mas += c.valores[i] > 0; tot++; }
+        const float signo = mas * 2 > tot ? -1.f : 1.f;
+        auto C = [&](int x, int y, int z) { return signo * c.valores[((size_t)x * n + y) * n + z]; };
         std::vector<int> cx_(n, 0), cy_(n, 0), cz_(n, 0);
         for (int x = 0; x < n; x++) for (int y = 0; y < n; y++) for (int z = 0; z < n; z++) if (C(x, y, z) > 0) { cx_[x]++; cy_[y]++; cz_[z]++; }
         auto lim = [&](const std::vector<int> &h, int &a, int &b) { a = n; b = -1; for (int i = 0; i < n; i++) if (h[i] >= 3) { a = std::min(a, i); b = i; } };
@@ -696,6 +700,19 @@ struct Constructor {
             auto d = edt2(g, v.W, v.H, true);
             float e = std::min(2.5f, 1.01f + v.h / 900.f);
             for (size_t i = 0; i < g.size(); i++) bueno[i] = d[i] > e;
+            {   // Fondo de croma: fuera los píxeles del contorno que aún llevan su tinte.
+                std::vector<uint8_t> c[3]; size_t salto = std::max<size_t>(1, g.size() / 40000);
+                for (size_t i = 0; i < g.size(); i += salto) if (!g[i]) for (int j = 0; j < 3; j++) c[j].push_back(v.px[i * 4 + j]);
+                if (c[0].size() > 200) {
+                    float m[3], u[3], n = 0; for (int j = 0; j < 3; j++) { std::nth_element(c[j].begin(), c[j].begin() + c[j].size() / 2, c[j].end()); m[j] = c[j][c[j].size() / 2]; }
+                    float gm = (m[0] + m[1] + m[2]) / 3; for (int j = 0; j < 3; j++) { u[j] = m[j] - gm; n += u[j] * u[j]; }
+                    float banda = std::max(4.f, v.h / 110.f);
+                    if (n > 2500) for (size_t i = 0; i < g.size(); i++) if (bueno[i] && d[i] < banda) {
+                        const uint8_t *q = &v.px[i * 4]; float a = (q[0] + q[1] + q[2]) / 3.f;
+                        if (((q[0] - a) * u[0] + (q[1] - a) * u[1] + (q[2] - a) * u[2]) / n > 0.10f) bueno[i] = 0;
+                    }
+                }
+            }
             std::vector<int32_t> cerca; edt2(bueno, v.W, v.H, false, &cerca);
             // edt2(dentro=false) da, para cada píxel no válido, el válido más próximo.
             std::vector<uint8_t> lim(v.px.size());

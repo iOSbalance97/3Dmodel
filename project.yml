@@ -21,8 +21,8 @@ targets:
       properties:
         CFBundleDisplayName: Molde3D
         CFBundleDevelopmentRegion: es
-        CFBundleShortVersionString: "0.2"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "0.2.1"
+        CFBundleVersion: "3"
         UILaunchScreen: {}
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

@@ -171,7 +171,7 @@ final class Taller: ObservableObject {
         do {
             malla = try await Task.detached(priority: .userInitiated) { try Self.construir(usadas, pts, forma, aj) }.value
             let t = Int(Date().timeIntervalSince(inicio))
-            nota = (forma == nil ? "Hecho sin IA, solo con siluetas" : "Hecho con TripoSG") + " en \(t / 60) min \(t % 60) s"
+            nota = (forma == nil ? "Hecho sin IA, solo con siluetas" : "TripoSG, calidad \(aj.alta ? "alta" : "normal"), variante \(aj.semilla)") + ", en \(t / 60) min \(t % 60) s"
             return true
         } catch { self.error = error.localizedDescription; return false }
     }
