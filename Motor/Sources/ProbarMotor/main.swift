@@ -17,5 +17,14 @@ do { let p = try Pesos(pesos.appendingPathComponent("red.safetensors")); let t =
 do { let p = try Pesos(pesos.appendingPathComponent("forma.safetensors")); let v = TripoSG.campo(p, TripoSG.forma(p, r["x"]!.asType(h)), r["pts"]!.asArray(Float.self)); compara("forma", MLXArray(v), r["forma"]!) }
 print("memoria pico MB", Memory.peakMemory >> 20)
 // Esfera: comprueba el muestreo de grueso a fino.
-let e = try TripoSG.volumen(128) { p in stride(from: 0, to: p.count, by: 3).map { 0.7 - (p[$0] * p[$0] + p[$0 + 1] * p[$0 + 1] + p[$0 + 2] * p[$0 + 2]).squareRoot() } }
-let vol = Double(e.valores.filter { $0 > 0 }.count) * pow(2.01 / 128, 3); print("esfera", e.n, "volumen", vol, "esperado", 4.0 / 3 * Double.pi * 0.343)
+let e = try TripoSG.volumen(128) { (p: [Float]) -> [Float] in
+    var r = [Float]()
+    for i in stride(from: 0, to: p.count, by: 3) {
+        let a: Float = p[i] * p[i], b: Float = p[i + 1] * p[i + 1], c: Float = p[i + 2] * p[i + 2]
+        r.append(0.7 - (a + b + c).squareRoot())
+    }
+    return r
+}
+let dentro = Double(e.valores.filter { $0 > 0 }.count), celda: Double = 2.01 / 128
+let vol = dentro * celda * celda * celda
+print("esfera", e.n, "volumen", vol, "esperado", 1.4368)

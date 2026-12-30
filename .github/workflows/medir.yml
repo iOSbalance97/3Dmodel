@@ -11,7 +11,7 @@ jobs:
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           set -e
-          pip install -q numpy scipy pillow
+          pip install -q numpy scipy pillow trimesh networkx
           for f in Michelle Soldier; do curl -sfLo $f.glb https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/$f.glb; done
           mkdir gen && gh run download 52634735873 -D gen; ls gen
           sh pruebas/compilar.sh && python motor/medir.py
