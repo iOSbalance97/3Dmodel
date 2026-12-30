@@ -30,6 +30,6 @@ jobs:
           set -o pipefail
           sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
           xcodebuild -showComponent MetalToolchain || xcodebuild -downloadComponent MetalToolchain
-          cd Motor && xcodebuild build -scheme ProbarMotor -destination 'platform=macOS' -configuration Release -skipPackagePluginValidation -derivedDataPath ../dd CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error|BUILD"
+          cd Motor && xcodebuild build -scheme ProbarMotor -destination 'platform=macOS' -configuration Release -skipPackagePluginValidation -derivedDataPath ../dd CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES 2>&1 | grep -E "error:|BUILD "
       - run: |
           for b in 4 8; do echo "tiempo bits $b"; dd/Build/Products/Release/ProbarMotor datos/pesos$b datos/ref gpu || dd/Build/Products/Release/ProbarMotor datos/pesos$b datos/ref cpu; done
