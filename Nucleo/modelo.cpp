@@ -501,6 +501,54 @@ struct Constructor {
         }
     }
 
+    // ------------------------------------------------------------ forma de la IA
+    bool conCampo = false;
+    std::vector<std::vector<std::pair<float, float>>> tF, tL;   // tramos de la forma por fila: frontal y lateral
+
+    bool usarCampo(const MoldeCampo &c) {
+        int n = c.n; if (n < 32 || !c.valores) return false;
+        auto C = [&](int x, int y, int z) { return c.valores[((size_t)x * n + y) * n + z]; };
+        std::vector<int> cx_(n, 0), cy_(n, 0), cz_(n, 0);
+        for (int x = 0; x < n; x++) for (int y = 0; y < n; y++) for (int z = 0; z < n; z++) if (C(x, y, z) > 0) { cx_[x]++; cy_[y]++; cz_[z]++; }
+        auto lim = [&](const std::vector<int> &h, int &a, int &b) { a = n; b = -1; for (int i = 0; i < n; i++) if (h[i] >= 3) { a = std::min(a, i); b = i; } };
+        int x0, x1, y0, y1, z0, z1; lim(cx_, x0, x1); lim(cy_, y0, y1); lim(cz_, z0, z1);
+        if (y1 - y0 < n / 8 || x1 - x0 < 4 || z1 - z0 < 3) return false;
+        float hP = y1 - y0 + 1.f, wI = (V[0].x1 - V[0].x0) / V[0].h, wP = (x1 - x0 + 1) / hP, dP = (z1 - z0 + 1) / hP, dI = dP;
+        if (hayLado) { dI = 0; int k = 0; for (int i = 2; i < 4; i++) if (V[i].hay) { dI += (V[i].x1 - V[i].x0) / V[i].h; k++; } dI /= k; }
+        // Escalas propias por eje, sin permitir deformaciones grandes.
+        float ex = hP * wP / acota(wI, wP * 0.8f, wP * 1.25f), ez = hP * dP / acota(dI, dP * 0.75f, dP * 1.35f);
+        NZ = std::max(NZ, (int)std::ceil(N * hP / ez * dP) + 2 * pad + 1); cz = 0.5f * (NZ - 1);
+        float mx = 0.5f * (x0 + x1), mz = 0.5f * (z0 + z1);
+        campo.assign((size_t)NX * NY * NZ, -2.5f);
+        for (int z = 0; z < NZ; z++) for (int y = 0; y < NY; y++) for (int x = 0; x < NX; x++) {
+            float u = mx + (x - cx) / N * ex, v = y0 - 0.5f + (y - pad + 0.5f) / N * hP, w = mz + (z - cz) / N * ez;
+            if (u < 0 || v < 0 || w < 0 || u > n - 1.001f || v > n - 1.001f || w > n - 1.001f) continue;
+            int a = (int)u, b = (int)v, d = (int)w; float s = u - a, t = v - b, q = w - d;
+            auto L = [&](int i, int j) { return C(a + i, b + j, d) * (1 - q) + C(a + i, b + j, d + 1) * q; };
+            F(x, y, z) = acota((L(0, 0) * (1 - s) + L(1, 0) * s) * (1 - t) + (L(0, 1) * (1 - s) + L(1, 1) * s) * t, -4, 4);
+        }
+        for (int z = 0; z < NZ; z++) for (int y = 0; y < NY; y++) for (int x = 0; x < NX; x++) if (!x || !y || !z || x == NX - 1 || y == NY - 1 || z == NZ - 1) F(x, y, z) = std::min(F(x, y, z), -0.5f);
+        // Perfil de la forma: sirve para colocar los huesos y para encajar los dibujos.
+        tF.assign(NY, {}); tL.assign(NY, {});
+        for (int y = 0; y < NY; y++) {
+            std::vector<char> lx(NX + 1, 0), lz(NZ + 1, 0);
+            for (int x = 0; x < NX; x++) { int a = -1, b = -1; for (int z = 0; z < NZ; z++) if (F(x, y, z) > 0) { if (a < 0) a = z; b = z; lz[z] = 1; } if (a >= 0) { lx[x] = 1; zb(x, y) = (float)a; zf(x, y) = (float)b; sF(x, y) = std::max(sF(x, y), 0.5f); } }
+            auto tr = [&](std::vector<char> &l, float c, std::vector<std::pair<float, float>> &o) { for (int i = 0; i < (int)l.size() - 1; i++) if (l[i]) { int e = i; while (l[e]) e++; if (e - i >= 2) o.push_back({(i - 0.5f - c) / N, (e - 0.5f - c) / N}); i = e; } };
+            tr(lx, cx, tF[y]); tr(lz, cz, tL[y]);
+        }
+        conCampo = true; return true;
+    }
+
+    // Lleva una coordenada de la forma al dibujo, tramo a tramo y sin saltos grandes.
+    static float encaja(float X, const std::vector<std::pair<float, float>> &a, const std::vector<std::pair<float, float>> &b) {
+        if (a.empty() || b.empty()) return X;
+        size_t q = 0; float md = 1e9f;
+        std::pair<float, float> A{a.front().first, a.back().second}, B{b.front().first, b.back().second};
+        if (a.size() == b.size()) { for (size_t i = 0; i < a.size(); i++) { float d = X < a[i].first ? a[i].first - X : X > a[i].second ? X - a[i].second : 0; if (d < md) { md = d; q = i; } } A = a[q]; B = b[q]; }
+        float t = (X - A.first) / std::max(1e-5f, A.second - A.first);
+        return X + acota(B.first + t * (B.second - B.first) - X, -0.06f, 0.06f);
+    }
+
     void mallar() {   // redes de superficie
         std::vector<int32_t> id(campo.size(), -1);
         auto I = [&](int x, int y, int z) { return ((size_t)z * NY + y) * NX + x; };
@@ -529,7 +577,7 @@ struct Constructor {
             if (!a) std::swap(q[1], q[3]);
             for (int k : {0, 1, 2, 0, 2, 3}) idx.push_back((uint32_t)q[k]);
         }
-        quitarMotas(); taubin(8);
+        quitarMotas(); taubin(conCampo ? 2 : 8);
     }
 
     void quitarMotas() {
@@ -651,13 +699,19 @@ struct Constructor {
     void uvDe(int k, V3 p, float &u, float &v) {
         const Vista &w = V[k];
         float X = (p.x - cx) / N, Y = (p.y - pad) / N, Z = (p.z - cz) / N, ix;
+        if (conCampo) {
+            int y = (int)acota(std::round(p.y), 0, NY - 1.f);
+            if (k == 0) X = encaja(X, tF[y], tramos(w, Y, false));
+            else if (k == 1 && espaldaReal) X = encaja(X, tF[y], tramos(w, Y, true));
+            else if (k >= 2) { auto t = tramos(w, Y, k == 2); if (!t.empty()) Z = encaja(Z, {{tL[y].empty() ? Z : tL[y].front().first, tL[y].empty() ? Z : tL[y].back().second}}, {{t.front().first, t.back().second}}); }
+        }
         if (k == 0) ix = w.xc + X * w.h;
         else if (k == 2) ix = w.xc - Z * w.h;
         else if (k == 3) ix = w.xc + Z * w.h;
         else {
             // La espalda dibujada nunca coincide al píxel con el frente: se ajusta tramo a tramo.
             float xx = X;
-            if (espaldaReal) {
+            if (espaldaReal && !conCampo) {
                 auto a = tramos(V[0], Y, false), b = tramos(w, Y, true);
                 if (!a.empty() && a.size() == b.size()) {
                     size_t q = 0; float md = 1e9f;
@@ -837,13 +891,14 @@ struct Constructor {
 };
 } // namespace
 
-MoldeModelo *molde_crear(const MoldeVista *vs, int32_t n, const float *puntos, const MoldeRelieve *rel, int32_t nr, MoldeOpciones op) {
+static MoldeModelo *construye(const MoldeVista *vs, int32_t n, const float *puntos, const MoldeRelieve *rel, int32_t nr, const MoldeCampo *campo, MoldeOpciones op) {
     if (op.altura <= 0) op.altura = 1.75f;
     auto c = std::make_unique<Constructor>(); c->op = op;
     if (!c->preparar(vs, n, puntos)) return nullptr;
     c->siluetas(); c->perfilLateral(); c->zonaBrazos(); c->relieveBase();
     for (int i = 0; i < nr; i++) c->aplicarRelieve(rel[i]);
-    c->volumen(); c->mallar(); c->simplificar();
+    if (!campo || !c->usarCampo(*campo)) { if (campo) return nullptr; c->volumen(); }
+    c->mallar(); c->simplificar();
     if (c->idx.empty()) return nullptr;
     c->vistasQueFaltan();
     auto m = std::make_unique<MoldeModelo>();
@@ -853,6 +908,8 @@ MoldeModelo *molde_crear(const MoldeVista *vs, int32_t n, const float *puntos, c
     return m.release();
 }
 
+MoldeModelo *molde_crear(const MoldeVista *vs, int32_t n, const float *puntos, const MoldeRelieve *rel, int32_t nr, MoldeOpciones op) { return construye(vs, n, puntos, rel, nr, nullptr, op); }
+MoldeModelo *molde_crear_con_campo(const MoldeVista *vs, int32_t n, const float *puntos, MoldeCampo campo, MoldeOpciones op) { return construye(vs, n, puntos, nullptr, 0, &campo, op); }
 MoldeMalla molde_malla(const MoldeModelo *m) {
     return {(int32_t)m->pos.size(), (int32_t)m->idx.size(), &m->pos[0].x, &m->nor[0].x, m->uv.data(), m->idx.data(), m->A, m->atlas.data(),
             (int32_t)m->hueso.size(), m->hueso.empty() ? nullptr : &m->hueso[0].x, m->padre.data(), m->jv.data(), m->pv.data()};

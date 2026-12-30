@@ -1,6 +1,6 @@
 name: Comprobar el motor
 on:
-  push: { branches: [motor], paths: ["motor/*.py", ".github/workflows/comprobar.yml"] }
+  push: { branches: [motor], paths: ["motor/comprobar.py"] }
 permissions: { contents: read }
 jobs:
   comprobar:

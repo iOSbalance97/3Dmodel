@@ -11,6 +11,8 @@ class Op(C.Structure): _fields_ = [('res', C.c_int32), ('tri', C.c_int32), ('atl
 class Malla(C.Structure): _fields_ = [('nv', C.c_int32), ('ni', C.c_int32), ('p', C.c_void_p), ('n', C.c_void_p), ('uv', C.c_void_p), ('i', C.c_void_p), ('A', C.c_int32), ('at', C.c_void_p), ('nh', C.c_int32), ('h', C.c_void_p), ('pa', C.c_void_p), ('jv', C.c_void_p), ('pv', C.c_void_p)]
 L.molde_crear.restype = C.c_void_p; L.molde_malla.restype = Malla; L.molde_malla.argtypes = [C.c_void_p]
 L.molde_crear.argtypes = [C.POINTER(Vista), C.c_int32, C.c_void_p, C.c_void_p, C.c_int32, Op]
+class Campo(C.Structure): _fields_ = [('v', C.c_void_p), ('n', C.c_int32)]
+L.molde_crear_con_campo.restype = C.c_void_p; L.molde_crear_con_campo.argtypes = [C.POINTER(Vista), C.c_int32, C.c_void_p, Campo, Op]
 L.molde_guardar_glb.argtypes = [C.c_void_p, C.c_char_p]; L.molde_liberar.argtypes = [C.c_void_p]
 L.molde_proponer_puntos.argtypes = [Vista, C.c_void_p]
 L.molde_extraer.argtypes = [C.c_void_p, C.c_int32, C.c_int32, Caja, C.c_void_p]
@@ -86,9 +88,9 @@ def partir(im):
     if n: L.molde_proponer_papeles(vs, n, pp)
     return liso, r, list(pp)[:n]
 
-def crear(vistas, papeles, rel=(), res=256, tri=30000, atlas=2048, glb=None, puntos=None):
+def crear(vistas, papeles, rel=(), res=256, tri=30000, atlas=2048, glb=None, puntos=None, campo=None):
     vs = (Vista*len(vistas))(*[Vista(ptr(o), o.shape[1], o.shape[0], p) for o, p in zip(vistas, papeles)]); rr = (Rel*max(1, len(rel)))(*[Rel(ptr(d), d.shape[0], u, p) for d, u, p in rel])
-    t = time.time(); m = L.molde_crear(vs, len(vistas), ptr(puntos) if puntos is not None else None, rr, len(rel), Op(res, tri, atlas, 1, 1.0)); dt = time.time()-t
+    t = time.time(); m = L.molde_crear_con_campo(vs, len(vistas), ptr(puntos) if puntos is not None else None, Campo(ptr(campo), campo.shape[0]), Op(res, tri, atlas, 1, 1.0)) if campo is not None else L.molde_crear(vs, len(vistas), ptr(puntos) if puntos is not None else None, rr, len(rel), Op(res, tri, atlas, 1, 1.0)); dt = time.time()-t
     if not m: return None
     q = L.molde_malla(m); A = lambda p, n, t: np.ctypeslib.as_array(C.cast(p, C.POINTER(t)), (n,)).copy()
     r = dict(p=A(q.p, q.nv*3, C.c_float).reshape(-1, 3), n=A(q.n, q.nv*3, C.c_float).reshape(-1, 3), uv=A(q.uv, q.nv*2, C.c_float).reshape(-1, 2), i=A(q.i, q.ni, C.c_uint32), tex=A(q.at, q.A*q.A*4, C.c_uint8).reshape(q.A, q.A, 4), h=A(q.h, q.nh*3, C.c_float).reshape(-1, 3), jv=A(q.jv, q.nv*4, C.c_uint16).reshape(-1, 4), pv=A(q.pv, q.nv*4, C.c_float).reshape(-1, 4), pa=A(q.pa, q.nh, C.c_int32), t=dt)

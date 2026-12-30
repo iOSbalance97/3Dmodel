@@ -1,0 +1,35 @@
+name: Motor en Swift
+on:
+  push: { branches: [motor], paths: ["Motor/**", "motor/referencias.py", ".github/workflows/swift.yml"] }
+permissions: { contents: read }
+jobs:
+  referencias:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: |
+          set -e
+          git clone -q --depth 1 https://github.com/VAST-AI-Research/TripoSG
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "mlx[cpu]==0.33.0" safetensors "diffusers==0.32.2" "transformers==4.48.3" "huggingface_hub<0.30" accelerate einops pillow tqdm jaxtyping typeguard peft==0.14.0 "numpy<2.3" trimesh scikit-image scipy
+          python motor/referencias.py
+      - uses: actions/upload-artifact@v4
+        with: { name: pesos, retention-days: 3, path: "pesos4\npesos8\nref", compression-level: 0 }
+  mac:
+    needs: referencias
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: pesos, path: datos }
+      - run: |
+          set -o pipefail
+          sudo xcode-select -s /Applications/Xcode_26.5.app/Contents/Developer
+          xcodebuild -showComponent MetalToolchain || xcodebuild -downloadComponent MetalToolchain
+          cd Motor && xcodebuild build -scheme ProbarMotor -destination 'platform=macOS' -configuration Release -skipPackagePluginValidation -derivedDataPath ../dd CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error|BUILD"
+      - run: |
+          for b in 4 8; do echo "tiempo bits $b"; dd/Build/Products/Release/ProbarMotor datos/pesos$b datos/ref gpu || dd/Build/Products/Release/ProbarMotor datos/pesos$b datos/ref cpu; done

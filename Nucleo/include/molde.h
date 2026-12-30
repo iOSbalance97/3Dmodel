@@ -85,6 +85,12 @@ int32_t molde_proponer_puntos(MoldeVista frente, float *xy);
 // puntos puede ser NULL (los propone él). Devuelve NULL si no hay vista frontal válida.
 MoldeModelo *molde_crear(const MoldeVista *vistas, int32_t n, const float *puntos,
                          const MoldeRelieve *relieves, int32_t numRelieves, MoldeOpciones op);
+// Forma completa de una IA: n*n*n valores en orden [x][y][z], positivos dentro. X a la derecha
+// de la imagen frontal, Y arriba, Z hacia la cámara. Manda la forma; la hoja pone las
+// proporciones, la textura y las articulaciones.
+typedef struct { const float *valores; int32_t n; } MoldeCampo;
+MoldeModelo *molde_crear_con_campo(const MoldeVista *vistas, int32_t n, const float *puntos,
+                                   MoldeCampo campo, MoldeOpciones op);
 MoldeMalla molde_malla(const MoldeModelo *m);
 int32_t molde_guardar_glb(const MoldeModelo *m, const char *ruta);
 void molde_liberar(MoldeModelo *m);
