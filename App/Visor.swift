@@ -11,7 +11,7 @@ struct Visor: View {
         VStack(spacing: 0) {
             Escena(malla: malla, modo: modo, andar: andar)
             VStack(spacing: 12) {
-                if let nota { Text(nota).font(.footnote).foregroundStyle(.yellow) }
+                if let nota { Text(nota).font(.footnote).foregroundStyle(.secondary) }
                 Text("\(malla.indices.count / 3) triángulos · \(malla.padres.count) huesos · textura de \(malla.atlas.ancho) px")
                     .font(.footnote).foregroundStyle(.secondary)
                 Picker("Ver", selection: $modo) { Text("Color").tag(0); Text("Arcilla").tag(1); Text("Malla").tag(2) }.pickerStyle(.segmented)

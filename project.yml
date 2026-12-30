@@ -4,9 +4,8 @@ options:
   deploymentTarget: { iOS: "17.0" }
   createIntermediateGroups: true
 packages:
-  TripoSR:
-    url: https://github.com/signalnotnoise/triposr-mlx-swift.git
-    exactVersion: 0.2.0
+  Motor:
+    path: Motor
 targets:
   Molde3D:
     type: application
@@ -16,14 +15,14 @@ targets:
       - path: Nucleo
         excludes: ["**/*.md"]
     dependencies:
-      - { package: TripoSR, product: TripoSRRuntime }
+      - { package: Motor, product: TripoSG }
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Molde3D
         CFBundleDevelopmentRegion: es
-        CFBundleShortVersionString: "0.1"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.2"
+        CFBundleVersion: "2"
         UILaunchScreen: {}
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

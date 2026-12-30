@@ -1,6 +1,6 @@
 name: IPA
 on:
-  push: { branches: [main] }
+  push: { branches: [main], paths-ignore: ["**.md", "herramientas/**", "pruebas/**"] }
   workflow_dispatch:
 permissions: { contents: write }
 jobs:
@@ -22,7 +22,7 @@ jobs:
           xcodegen generate
           xcodebuild build -project Molde3D.xcodeproj -scheme Molde3D -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build \
-            -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO 2>&1 | tee compilacion.log | grep -E "error:|warning: unre|BUILD" || true
+            -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO 2>&1 | tee compilacion.log | grep -E "error:|BUILD " || true
           test -d build/Build/Products/Release-iphoneos/Molde3D.app
       - name: Empaquetar
         run: |
@@ -35,4 +35,4 @@ jobs:
         with: { name: Molde3D, path: "Molde3D.ipa\ncompilacion.log" }
       - name: Publicar
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "v0.1-${{ github.run_number }}" Molde3D.ipa --title "Molde3D 0.1 (${{ github.run_number }})" --notes "IPA sin firmar para SideStore."
+        run: gh release create "v0.2-${{ github.run_number }}" Molde3D.ipa --title "Molde3D 0.2 (${{ github.run_number }})" --notes "IPA sin firmar para SideStore."

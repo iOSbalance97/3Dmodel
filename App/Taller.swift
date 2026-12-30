@@ -33,6 +33,8 @@ struct Malla: Sendable {
 struct Ajustes: Sendable {
     var recorte: Recorte = .automatico
     var usarIA = true
+    var alta = false
+    var semilla: UInt64 = 42
     var triangulos = 30_000
     var altura = 1.75
 }
@@ -46,8 +48,10 @@ final class Taller: ObservableObject {
     @Published var ocupado: String?
     @Published var error: String?
     @Published var nota: String?
-    @Published var iaLista = RelieveIA.descargado
+    @Published var iaLista = MotorIA.descargado
     @Published var progreso: Double?
+    @Published var avance: Double?
+    private var parada: Parada?
     private var originales: [Imagen] = []
     private var descarga: Descarga?
 
@@ -131,56 +135,57 @@ final class Taller: ObservableObject {
         let d = Descarga(); descarga = d
         do {
             try await d.empezar { [weak self] p in Task { @MainActor in if self?.progreso != nil { self?.progreso = min(1, p) } } }
-            iaLista = RelieveIA.descargado
+            iaLista = MotorIA.descargado
         } catch is CancellationError {
         } catch let e as URLError where e.code == .cancelled {
         } catch { self.error = "No se ha podido descargar la IA: \(error.localizedDescription)" }
     }
     func cancelarDescarga() { descarga?.cancelar() }
-    func borrarIA() { RelieveIA.borrar(); iaLista = false }
+    func borrarIA() { MotorIA.borrar(); iaLista = false }
+    func pararCreacion() { parada?.pedir(); ocupado = "Parando…" }
 
-    func crear() async {
-        guard hayFrente else { error = "Marca cuál de las figuras es el frente."; return }
+    /// Devuelve true si hay un modelo nuevo que enseñar.
+    func crear() async -> Bool {
+        guard let frente = figuras.first(where: { $0.papel == .frente })?.imagen else { error = "Marca cuál de las figuras es el frente."; return false }
         ocupado = "Preparando…"; nota = nil
-        defer { ocupado = nil }
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { ocupado = nil; avance = nil; parada = nil; UIApplication.shared.isIdleTimerDisabled = false }
         let usadas = figuras.filter { $0.papel != .ignorar }.map { ($0.imagen, $0.papel.rawValue) }
         let pts = puntos.flatMap { [Float($0.x), Float($0.y)] }
-        let aj = ajustes
-        var relieves: [([Float], Int32)] = []
+        let aj = ajustes, inicio = Date()
+        var campo: (valores: [Float], n: Int)?
         if aj.usarIA && iaLista {
-            let para = usadas.filter { $0.1 == 0 || $0.1 == 1 }.sorted { $0.1 < $1.1 }
+            let p = Parada(); parada = p
+            ocupado = "Esculpiendo el personaje…\nTarda unos minutos. No salgas de la app."; avance = 0
             do {
-                let aviso: @Sendable (String) -> Void = { [weak self] t in Task { @MainActor in if self?.ocupado != nil { self?.ocupado = t } } }
-                let d = try await Task.detached(priority: .userInitiated) { try RelieveIA.calcular(para.map(\.0), aviso: aviso) }.value
-                relieves = zip(d, para).map { ($0, $1.1) }
-            } catch { nota = "Hecho sin IA: \(error.localizedDescription)" }
+                let aviso: @Sendable (Double) -> Void = { [weak self] v in Task { @MainActor in if self?.avance != nil { self?.avance = v } } }
+                campo = try await Task.detached(priority: .userInitiated) { try MotorIA.esculpir(frente, alta: aj.alta, semilla: aj.semilla, parar: p, progreso: aviso) }.value
+            } catch {
+                if p.pedida { return false }
+                self.error = error.localizedDescription; return false
+            }
+            avance = nil; parada = nil
         }
-        ocupado = "Modelando el personaje…"
-        let rel = relieves
-        do { malla = try await Task.detached(priority: .userInitiated) { try Self.construir(usadas, pts, rel, aj) }.value }
-        catch { self.error = error.localizedDescription }
+        ocupado = "Poniendo la textura y los huesos…"
+        let forma = campo
+        do {
+            malla = try await Task.detached(priority: .userInitiated) { try Self.construir(usadas, pts, forma, aj) }.value
+            let t = Int(Date().timeIntervalSince(inicio))
+            nota = (forma == nil ? "Hecho sin IA, solo con siluetas" : "Hecho con TripoSG") + " en \(t / 60) min \(t % 60) s"
+            return true
+        } catch { self.error = error.localizedDescription; return false }
     }
 
-    nonisolated private static func construir(_ vistas: [(Imagen, Int32)], _ pts: [Float], _ rel: [([Float], Int32)], _ aj: Ajustes) throws -> Malla {
+    nonisolated private static func construir(_ vistas: [(Imagen, Int32)], _ pts: [Float], _ campo: (valores: [Float], n: Int)?, _ aj: Ajustes) throws -> Malla {
         let altoMax = vistas.map(\.0.alto).max() ?? 0
-        let op = MoldeOpciones(resolucion: 288, triangulos: Int32(aj.triangulos), atlas: altoMax > 1150 ? 4096 : 2048, esqueleto: 1, altura: Float(aj.altura))
+        let op = MoldeOpciones(resolucion: campo == nil ? 288 : 384, triangulos: Int32(aj.triangulos), atlas: altoMax > 1150 ? 4096 : 2048, esqueleto: 1, altura: Float(aj.altura))
+        let n = Int32(vistas.count), validos = pts.count == Int(MOLDE_NUM_PUNTOS) * 2
         let m = conVistas(vistas) { v -> OpaquePointer? in
-            var rs: [MoldeRelieve] = []
-            func paso(_ i: Int) -> OpaquePointer? {
-                if i == rel.count {
-                    let n = Int32(MOLDE_NUM_PUNTOS) * 2
-                    return rs.withUnsafeBufferPointer { r in
-                        pts.count == Int(n)
-                            ? pts.withUnsafeBufferPointer { molde_crear(v, Int32(vistas.count), $0.baseAddress, r.baseAddress, Int32(rel.count), op) }
-                            : molde_crear(v, Int32(vistas.count), nil, r.baseAddress, Int32(rel.count), op)
-                    }
-                }
-                return rel[i].0.withUnsafeBufferPointer { d in
-                    rs.append(MoldeRelieve(densidad: d.baseAddress, n: Int32(RelieveIA.lado), umbral: RelieveIA.umbral, papel: rel[i].1))
-                    return paso(i + 1)
-                }
+            pts.withUnsafeBufferPointer { p in
+                let xy = validos ? p.baseAddress : nil
+                guard let campo else { return molde_crear(v, n, xy, nil, 0, op) }
+                return campo.valores.withUnsafeBufferPointer { molde_crear_con_campo(v, n, xy, MoldeCampo(valores: $0.baseAddress, n: Int32(campo.n)), op) }
             }
-            return paso(0)
         }
         guard let m else { throw ErrorMolde.texto("No he podido formar el modelo con esas vistas.") }
         defer { molde_liberar(m) }

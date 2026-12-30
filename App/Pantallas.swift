@@ -25,7 +25,7 @@ struct Inicio: View {
                     Text("Lo que mejor sale: cuerpo entero, brazos separados del cuerpo, frente, perfil y espalda a la misma altura, y fondo liso de un color que no lleve el personaje.")
                 }
                 if !t.figuras.isEmpty { vistas; ajustes; accion }
-                Section("Relieve con IA") { ia }
+                Section("Motor de esculpido") { ia }
             }
             .navigationTitle("Molde3D")
             .toolbar { if !t.figuras.isEmpty { Button("Vaciar", role: .destructive) { t.vaciar() } } }
@@ -42,7 +42,7 @@ struct Inicio: View {
             .onChange(of: hoja) { cargar(hoja) { hoja = [] } }
             .onChange(of: sueltas) { cargar(sueltas) { sueltas = [] } }
             .alert("Aviso", isPresented: Binding(get: { t.error != nil }, set: { if !$0 { t.error = nil } })) { Button("Vale") {} } message: { Text(t.error ?? "") }
-            .overlay { if let o = t.ocupado { Espera(texto: o) } }
+            .overlay { if let o = t.ocupado { Espera(texto: o, avance: t.avance) { t.pararCreacion() } } }
         }
     }
 
@@ -88,7 +88,7 @@ struct Inicio: View {
     private var accion: some View {
         Section {
             Button {
-                Task { await t.crear(); if t.malla != nil && t.error == nil { verModelo = true } }
+                Task { if await t.crear() { verModelo = true } }
             } label: { Text("Crear modelo 3D").bold().frame(maxWidth: .infinity) }
             .disabled(!t.hayFrente || t.ocupado != nil || t.progreso != nil)
         }
@@ -99,22 +99,36 @@ struct Inicio: View {
             ProgressView(value: p) { Text(p >= 1 ? "Comprobando el archivo…" : "Descargando: \(Int(p * 100)) %") }
             Button("Cancelar") { t.cancelarDescarga() }
         } else if t.iaLista {
-            Toggle("Usar la IA para el relieve", isOn: $t.ajustes.usarIA)
-            Button("Borrar la IA (libera 1,7 GB)", role: .destructive) { t.borrarIA() }
+            Toggle("Esculpir con IA", isOn: $t.ajustes.usarIA)
+            if t.ajustes.usarIA {
+                Picker("Calidad", selection: $t.ajustes.alta) { Text("Normal").tag(false); Text("Alta (más lenta)").tag(true) }
+                Button("Probar otra variante") { t.ajustes.semilla = UInt64.random(in: 1...9999) }
+                Text("Variante \(String(t.ajustes.semilla)). Si no te convence el resultado, cambia de variante y créalo otra vez.").font(.footnote).foregroundStyle(.secondary)
+            }
+            Button("Borrar el motor (libera 2,1 GB)", role: .destructive) { t.borrarIA() }
         } else {
-            Text("Da volumen real a la cara, el pelo y la ropa. Se descarga una vez y luego funciona sin internet. La app también crea modelos sin ella.")
+            Text("TripoSG esculpe la cara, el pelo y la ropa en tu iPhone. Se descarga una vez y luego funciona sin internet.")
                 .font(.footnote).foregroundStyle(.secondary)
-            Button("Descargar la IA (1,7 GB)") { Task { await t.descargarIA() } }
+            Button("Descargar el motor (2,1 GB)") { Task { await t.descargarIA() } }
         }
     }
 }
 
 struct Espera: View {
     let texto: String
+    var avance: Double?
+    var parar: () -> Void = {}
     var body: some View {
         ZStack {
             Color.black.opacity(0.55).ignoresSafeArea()
-            VStack(spacing: 14) { ProgressView().controlSize(.large); Text(texto).multilineTextAlignment(.center) }
+            VStack(spacing: 14) {
+                if let avance {
+                    Text(texto).multilineTextAlignment(.center)
+                    ProgressView(value: avance)
+                    Text("\(Int(avance * 100)) %").monospacedDigit()
+                    Button("Cancelar", role: .cancel, action: parar)
+                } else { ProgressView().controlSize(.large); Text(texto).multilineTextAlignment(.center) }
+            }
                 .padding(28).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20)).padding(40)
         }
     }
