@@ -1,6 +1,6 @@
 """Valores del modelo original para comprobar la versión Swift."""
 import sys, os, torch
-sys.path[:0] = ['TripoSG', 'motor']; torch.set_grad_enabled(False)
+sys.path[:0] = ['TripoSG', 'herramientas']; torch.set_grad_enabled(False)
 from convertir import convertir
 from huggingface_hub import snapshot_download
 from safetensors.torch import save_file

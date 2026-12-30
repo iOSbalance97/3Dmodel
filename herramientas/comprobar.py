@@ -1,7 +1,7 @@
 """Compara la versión MLX con la original y mide la calidad frente al personaje verdadero."""
 import sys, os, json, time
 import numpy as np, torch, mlx.core as mx
-sys.path[:0] = ['TripoSG', 'pruebas', 'motor']; torch.set_grad_enabled(False)
+sys.path[:0] = ['TripoSG', 'pruebas', 'herramientas']; torch.set_grad_enabled(False)
 import triposg_mlx as T
 from convertir import convertir
 from huggingface_hub import snapshot_download

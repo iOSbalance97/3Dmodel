@@ -1,6 +1,6 @@
 name: Motor en Swift
 on:
-  push: { branches: [motor], paths: ["Motor/**", "motor/referencias.py", ".github/workflows/swift.yml"] }
+  push: { branches: [main, motor], paths: ["Motor/**", "herramientas/referencias.py", ".github/workflows/swift.yml"] }
 permissions: { contents: read }
 jobs:
   referencias:
@@ -15,7 +15,7 @@ jobs:
           git clone -q --depth 1 https://github.com/VAST-AI-Research/TripoSG
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q "mlx[cpu]==0.33.0" safetensors "diffusers==0.32.2" "transformers==4.48.3" "huggingface_hub<0.30" accelerate einops pillow tqdm jaxtyping typeguard peft==0.14.0 "numpy<2.3" trimesh scikit-image scipy
-          python motor/referencias.py
+          python herramientas/referencias.py
       - uses: actions/upload-artifact@v4
         with: { name: pesos, retention-days: 3, path: "pesos4\npesos8\nref", compression-level: 0 }
   mac:
