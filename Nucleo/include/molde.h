@@ -43,7 +43,7 @@ typedef struct {
 } MoldeRelieve;
 
 typedef struct {
-    int32_t resolucion;       // vóxeles de altura (96-384)
+    int32_t resolucion;       // vóxeles de altura (96-512)
     int32_t triangulos;       // objetivo tras simplificar
     int32_t atlas;            // lado de la textura (1024-4096)
     int32_t esqueleto;        // 1 = añade huesos y pesos

@@ -79,7 +79,7 @@ struct Inicio: View {
         Section("Modelo") {
             Button { verPuntos = true } label: { Label("Ajustar articulaciones", systemImage: "figure.arms.open") }.disabled(t.puntos.isEmpty)
             Picker("Detalle", selection: $t.ajustes.triangulos) {
-                Text("Ligero (10.000)").tag(10_000); Text("Juego (30.000)").tag(30_000); Text("Alto (80.000)").tag(80_000)
+                Text("Ligero (10.000)").tag(10_000); Text("Juego (30.000)").tag(30_000); Text("Alto (80.000)").tag(80_000); Text("Máximo (150.000)").tag(150_000)
             }
             Stepper("Altura: \(t.ajustes.altura.formatted(.number.precision(.fractionLength(2)))) m", value: $t.ajustes.altura, in: 0.3...4, step: 0.05)
         }
@@ -105,6 +105,7 @@ struct Inicio: View {
                 Text("«Rápida» es solo para probar. «Máxima» usa los ajustes del modelo original y es bastante más lenta: mejor con el iPhone cargando.").font(.footnote).foregroundStyle(.secondary)
                 Button("Probar otra variante") { t.ajustes.semilla = UInt64.random(in: 1...9999) }
                 Text("Variante \(String(t.ajustes.semilla)). Si no te convence el resultado, cambia de variante y créalo otra vez.").font(.footnote).foregroundStyle(.secondary)
+                Text("La última forma queda guardada: si solo cambias el detalle, las articulaciones, la altura o las vistas de espalda y perfil, se rehace sin volver a esculpir.").font(.footnote).foregroundStyle(.secondary)
             }
             Button("Borrar el motor (libera 2,1 GB)", role: .destructive) { t.borrarIA() }
         } else {

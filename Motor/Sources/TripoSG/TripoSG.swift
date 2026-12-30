@@ -123,7 +123,7 @@ public enum TripoSG {
     }
 
     public struct Opciones: Sendable {
-        public var tokens = 1024, pasos = 16, guia: Float = 7, guiaHasta: Float = 0.6, semilla: UInt64 = 42, resolucion = 256
+        public var tokens = 1024, pasos = 16, guia: Float = 7, guiaHasta: Float = 0.6, semilla: UInt64 = 42, resolucion = 384
         public init() {}
     }
 

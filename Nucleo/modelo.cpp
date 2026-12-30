@@ -4,7 +4,10 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STBI_WRITE_NO_STDIO
 #include "stb_image_write.h"
+#include "xatlas.h"
+#include <atomic>
 #include <cstdio>
+#include <thread>
 #include <memory>
 #include <queue>
 #include <unordered_map>
@@ -192,7 +195,7 @@ struct Constructor {
         if (!V[0].hay) return false;
         espaldaReal = V[1].hay;
         hayLado = V[2].hay || V[3].hay;
-        N = std::min(384, std::max(96, op.resolucion));
+        N = std::min(512, std::max(96, op.resolucion));
         float wx = (V[0].x1 - V[0].x0) / V[0].h, wz = 0.30f;
         if (hayLado) { wz = 0; for (int k = 2; k < 4; k++) if (V[k].hay) wz = std::max(wz, (V[k].x1 - V[k].x0) / V[k].h); }
         wx = std::min(wx, 2.0f); wz = std::min(wz, 1.6f);
@@ -555,8 +558,7 @@ struct Constructor {
 
     // Mueve la forma de la IA hasta que sus contornos coincidan con los dibujos, sin perder el
     // relieve: el desplazamiento es suave a lo largo del cuerpo.
-    void ajustarAContornos() {
-        auto mapa = [&](int W, float c, const std::vector<std::vector<std::pair<float, float>>> &de, std::function<std::vector<std::pair<float, float>>(float)> a) {
+    Mapa mapaTramos(int W, float c, const std::vector<std::vector<std::pair<float, float>>> &de, const std::function<std::vector<std::pair<float, float>>(float)> &a) {
             Mapa d(W, NY), w(W, NY);
             for (int y = 0; y < NY; y++) {
                 auto b = a((y - pad + 0.5f) / N); if (de[y].empty() || b.empty()) continue;
@@ -575,11 +577,13 @@ struct Constructor {
             }
             for (auto &q : w.d) q += 1e-6f;
             difumina(d, w, 2.5f, N * 0.022f); return d;
-        };
-        Mapa dx = mapa(NX, cx, tF, [&](float t) { return tramos(V[0], t, false); }), dz;
+        }
+
+    void ajustarAContornos() {
+        Mapa dx = mapaTramos(NX, cx, tF, [&](float t) { return tramos(V[0], t, false); }), dz;
         if (hayLado) {   // de perfil solo cuentan los extremos
             std::vector<std::vector<std::pair<float, float>>> e(NY); for (int y = 0; y < NY; y++) if (!tL[y].empty()) e[y] = {{tL[y].front().first, tL[y].back().second}};
-            dz = mapa(NZ, cz, e, [&](float t) { std::vector<std::pair<float, float>> r; float a = 0, b = 0; int k = 0;
+            dz = mapaTramos(NZ, cz, e, [&](float t) { std::vector<std::pair<float, float>> r; float a = 0, b = 0; int k = 0;
                 for (int i = 2; i < 4; i++) if (V[i].hay) { auto q = tramos(V[i], t, i == 2); if (!q.empty()) { a += q.front().first; b += q.back().second; k++; } }
                 if (k) r.push_back({a / k, b / k}); return r; });
         }
@@ -682,6 +686,25 @@ struct Constructor {
         else if (V[3].hay && !V[2].hay) V[2] = V[3].espejo(MOLDE_LADO_IZQ);
     }
 
+    // Marca los píxeles de color fiable: dentro de la silueta y sin tinte del fondo.
+    static void sinTinte(const Vista &v, const std::vector<uint8_t> &g, const std::vector<float> &d, std::vector<uint8_t> &bueno) {
+            float e = std::min(2.5f, 1.01f + v.h / 900.f);
+            for (size_t i = 0; i < g.size(); i++) bueno[i] = d[i] > e;
+            {   // Fondo de croma: fuera los píxeles del contorno que aún llevan su tinte.
+                std::vector<uint8_t> c[3]; size_t salto = std::max<size_t>(1, g.size() / 40000);
+                for (size_t i = 0; i < g.size(); i += salto) if (!g[i]) for (int j = 0; j < 3; j++) c[j].push_back(v.px[i * 4 + j]);
+                if (c[0].size() > 200) {
+                    float m[3], u[3], n = 0; for (int j = 0; j < 3; j++) { std::nth_element(c[j].begin(), c[j].begin() + c[j].size() / 2, c[j].end()); m[j] = c[j][c[j].size() / 2]; }
+                    float gm = (m[0] + m[1] + m[2]) / 3; for (int j = 0; j < 3; j++) { u[j] = m[j] - gm; n += u[j] * u[j]; }
+                    float banda = std::max(4.f, v.h / 110.f);
+                    if (n > 2500) for (size_t i = 0; i < g.size(); i++) if (bueno[i] && d[i] < banda) {
+                        const uint8_t *q = &v.px[i * 4]; float a = (q[0] + q[1] + q[2]) / 3.f;
+                        if (((q[0] - a) * u[0] + (q[1] - a) * u[1] + (q[2] - a) * u[2]) / n > 0.10f) bueno[i] = 0;
+                    }
+                }
+            }
+    }
+
     struct Celda { float ox, oy, s; };
     Celda celda[4];
 
@@ -698,21 +721,7 @@ struct Constructor {
             std::vector<uint8_t> g((size_t)v.W * v.H), bueno((size_t)v.W * v.H);
             for (size_t i = 0; i < g.size(); i++) g[i] = v.px[i * 4 + 3] >= 128;
             auto d = edt2(g, v.W, v.H, true);
-            float e = std::min(2.5f, 1.01f + v.h / 900.f);
-            for (size_t i = 0; i < g.size(); i++) bueno[i] = d[i] > e;
-            {   // Fondo de croma: fuera los píxeles del contorno que aún llevan su tinte.
-                std::vector<uint8_t> c[3]; size_t salto = std::max<size_t>(1, g.size() / 40000);
-                for (size_t i = 0; i < g.size(); i += salto) if (!g[i]) for (int j = 0; j < 3; j++) c[j].push_back(v.px[i * 4 + j]);
-                if (c[0].size() > 200) {
-                    float m[3], u[3], n = 0; for (int j = 0; j < 3; j++) { std::nth_element(c[j].begin(), c[j].begin() + c[j].size() / 2, c[j].end()); m[j] = c[j][c[j].size() / 2]; }
-                    float gm = (m[0] + m[1] + m[2]) / 3; for (int j = 0; j < 3; j++) { u[j] = m[j] - gm; n += u[j] * u[j]; }
-                    float banda = std::max(4.f, v.h / 110.f);
-                    if (n > 2500) for (size_t i = 0; i < g.size(); i++) if (bueno[i] && d[i] < banda) {
-                        const uint8_t *q = &v.px[i * 4]; float a = (q[0] + q[1] + q[2]) / 3.f;
-                        if (((q[0] - a) * u[0] + (q[1] - a) * u[1] + (q[2] - a) * u[2]) / n > 0.10f) bueno[i] = 0;
-                    }
-                }
-            }
+            sinTinte(v, g, d, bueno);
             std::vector<int32_t> cerca; edt2(bueno, v.W, v.H, false, &cerca);
             // edt2(dentro=false) da, para cada píxel no válido, el válido más próximo.
             std::vector<uint8_t> lim(v.px.size());
@@ -780,6 +789,186 @@ struct Constructor {
         float ax = celda[k].ox + ix * celda[k].s, ay = celda[k].oy + iy * celda[k].s;
         ax = acota(ax, (k & 1) * C + 1.5f, (k & 1) * C + C - 1.5f); ay = acota(ay, (k >> 1) * C + 1.5f, (k >> 1) * C + C - 1.5f);
         u = ax / (2 * C); v = ay / (2 * C);
+    }
+
+
+    // ------------------------------------------------------------ textura horneada
+
+    struct Foto { std::vector<uint8_t> px; std::vector<float> fiar; int W = 0, H = 0; Mapa du; };
+    Foto foto[4];
+
+    // Foto sin fondo ni contorno: los píxeles malos toman el color bueno más próximo.
+    void prepararFotos() {
+        for (int k = 0; k < 4; k++) {
+            const Vista &v = V[k]; if (!v.hay) continue;
+            Foto &f = foto[k]; f.W = v.W; f.H = v.H;
+            size_t n = (size_t)v.W * v.H; std::vector<uint8_t> g(n), bueno(n);
+            for (size_t i = 0; i < n; i++) g[i] = v.px[i * 4 + 3] >= 128;
+            auto d = edt2(g, v.W, v.H, true); sinTinte(v, g, d, bueno);
+            std::vector<int32_t> cerca; edt2(bueno, v.W, v.H, false, &cerca);
+            f.px.resize(n * 4); f.fiar.resize(n);
+            // Cerca del borde de la silueta suele haber línea negra: se le da poco peso.
+            float b0 = v.h * 0.003f, b1 = v.h * 0.012f;
+            for (size_t i = 0; i < n; i++) { memcpy(&f.px[i * 4], &v.px[(size_t)(bueno[i] ? (int32_t)i : cerca[i]) * 4], 4); f.fiar[i] = suave(b0, b1, d[i]); }
+            // Ajuste fino horizontal entre la forma y el dibujo.
+            bool lado = k >= 2; std::vector<std::vector<std::pair<float, float>>> de(NY);
+            if (lado || conCampo || k == 1) {
+                int W = lado ? NZ : NX; float c = lado ? cz : cx;
+                for (int y = 0; y < NY; y++) de[y] = perfilMalla(k, y);
+                bool esp = k == 1 || k == 2;
+                f.du = mapaTramos(W, c, de, [&](float t) { auto q = tramos(v, t, esp); if (lado && !q.empty()) q = {{q.front().first, q.back().second}}; return q; });
+            }
+        }
+    }
+
+    // Tramos ocupados por la malla ya terminada, vistos de frente o de lado.
+    std::vector<std::pair<float, float>> perfilMalla(int k, int y) {
+        const Mapa &m = prof[k < 2 ? 0 : 2]; std::vector<std::pair<float, float>> r; float c = k < 2 ? cx : cz;
+        if (!m.W) return r;
+        for (int x = 0; x < m.W; x++) if (m(x, y) > -1e8f) { int e = x; while (e < m.W && m(e, y) > -1e8f) e++; if (e - x >= 2) r.push_back({(x - 0.5f - c) / N, (e - 0.5f - c) / N}); x = e; }
+        if (k >= 2 && !r.empty()) r = {{r.front().first, r.back().second}};
+        return r;
+    }
+
+    Mapa prof[4], tapa[4];
+    static void proyecta(int k, V3 p, float &u, float &v, float &d) { v = p.y; if (k < 2) { u = p.x; d = k ? -p.z : p.z; } else { u = p.z; d = k == 2 ? p.x : -p.x; } }
+
+    void profundidades() {
+        size_t T = idx.size() / 3; int rt = std::max(1, (int)(0.009f * N));
+        for (int k = 0; k < 4; k++) {
+            Mapa &q = prof[k]; q = Mapa(k < 2 ? NX : NZ, NY, -1e9f);
+            for (size_t t = 0; t < T; t++) {
+                float u[3], v[3], d[3]; for (int i = 0; i < 3; i++) proyecta(k, pos[idx[t * 3 + i]], u[i], v[i], d[i]);
+                float A = (u[1] - u[0]) * (v[2] - v[0]) - (u[2] - u[0]) * (v[1] - v[0]); if (std::abs(A) < 1e-6f) continue;
+                int x0 = std::max(0, (int)std::floor(std::min({u[0], u[1], u[2]}))), x1 = std::min(q.W - 1, (int)std::ceil(std::max({u[0], u[1], u[2]})));
+                int y0 = std::max(0, (int)std::floor(std::min({v[0], v[1], v[2]}))), y1 = std::min(q.H - 1, (int)std::ceil(std::max({v[0], v[1], v[2]})));
+                for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
+                    float a = ((u[1] - x) * (v[2] - y) - (u[2] - x) * (v[1] - y)) / A, b = ((u[2] - x) * (v[0] - y) - (u[0] - x) * (v[2] - y)) / A, c = 1 - a - b;
+                    if (a < -1e-3f || b < -1e-3f || c < -1e-3f) continue;
+                    q(x, y) = std::max(q(x, y), a * d[0] + b * d[1] + c * d[2]);
+                }
+            }
+            Mapa t = q; tapa[k] = q;
+            for (int y = 0; y < q.H; y++) for (int x = 0; x < q.W; x++) { float m = -1e9f; for (int i = -rt; i <= rt; i++) if (x + i >= 0 && x + i < q.W) m = std::max(m, q(x + i, y)); t(x, y) = m; }
+            for (int y = 0; y < q.H; y++) for (int x = 0; x < q.W; x++) { float m = -1e9f; for (int i = -rt; i <= rt; i++) if (y + i >= 0 && y + i < q.H) m = std::max(m, t(x, y + i)); tapa[k](x, y) = m; }
+        }
+    }
+
+    // Color de un punto mezclando las fotos que lo ven bien. Devuelve la confianza.
+    std::vector<V3> suaves;
+    // Normales de la forma general, sin las arrugas: evitan que la mejor foto cambie en cada escalón.
+    void normalesSuaves() {
+        size_t nv = pos.size(); double L = 0; size_t E = 0;
+        for (size_t i = 0; i < idx.size(); i += 3) { V3 d = pos[idx[i]] - pos[idx[i + 1]]; L += std::sqrt(dot(d, d)); E++; }
+        float arista = (float)(L / std::max<size_t>(1, E)), radio = 0.02f * N;
+        int veces = std::min(80, (int)std::ceil(radio * radio / std::max(1e-6f, arista * arista)));
+        const float mez = 0.7f;
+        suaves = nor; std::vector<V3> s(nv);
+        for (int v = 0; v < veces; v++) {
+            s = suaves;
+            for (size_t i = 0; i < idx.size(); i += 3) for (int e = 0; e < 3; e++) { uint32_t a = idx[i + e], b = idx[i + (e + 1) % 3]; s[b] = s[b] + suaves[a]; s[a] = s[a] + suaves[b]; }
+            for (size_t i = 0; i < nv; i++) suaves[i] = unidad(s[i]);
+        }
+        for (size_t i = 0; i < nv; i++) suaves[i] = unidad(nor[i] * (1 - mez) + suaves[i] * mez);
+    }
+
+    float colorEn(V3 p, V3 n, float *rgb) const {
+        static const V3 dir[4] = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}};
+        float suma = 0, mejor = 0; rgb[0] = rgb[1] = rgb[2] = 0;
+        // En la cara manda el frente: un perfil dibujado nunca cuadra ojo con ojo.
+        float cara = suave(J[MOLDE_CUELLO][1] - 0.01f * N, J[MOLDE_CUELLO][1] + 0.02f * N, p.y);
+        for (int k = 0; k < 4; k++) {
+            const Foto &f = foto[k]; if (!f.W) continue;
+            float c = dot(n, dir[k]); if (c <= 0.05f) continue;
+            float u, v, d; proyecta(k, p, u, v, d);
+            float z = prof[k].bil(u, v), mz = tapa[k].bil(u, v);
+            if (z > -1e8f && d < z - 0.008f * N) continue;                 // tapado
+            float libre = mz > -1e8f ? 1 - suave(0.030f * N, 0.055f * N, mz - d) : 1;   // pegado a algo que tapa
+            float X = (k < 2 ? (p.x - cx) : (p.z - cz)) / N, Y = (p.y - pad) / N;
+            if (f.du.W) X += f.du.bil(u, v) / N;
+            const Vista &w = V[k]; float ix = w.xc + (k == 0 || k == 3 ? X : -X) * w.h - 0.5f, iy = w.y1 - Y * w.h - 0.5f;
+            if (ix < 0 || iy < 0 || ix > f.W - 1.001f || iy > f.H - 1.001f) continue;
+            int i = (int)ix, j = (int)iy; float a = ix - i, b = iy - j; size_t o = (size_t)j * f.W + i;
+            float wq[4] = {(1 - a) * (1 - b), a * (1 - b), (1 - a) * b, a * b}; size_t oq[4] = {o, o + 1, o + f.W, o + f.W + 1};
+            float col[3] = {0, 0, 0}, fi = 0; for (int q = 0; q < 4; q++) { for (int h = 0; h < 3; h++) col[h] += wq[q] * f.px[oq[q] * 4 + h]; fi += wq[q] * f.fiar[oq[q]]; }
+            float peso = c;
+            if (k >= 2) { peso *= 0.85f; peso *= 1 - cara * suave(0.18f, 0.42f, n.z); }
+            if (k == 1 && !espaldaReal) peso *= 0.8f;
+            peso *= libre * (0.3f + 0.7f * fi);
+            mejor = std::max(mejor, peso);
+            peso = peso * peso; peso = peso * peso * peso;           // gana claramente quien mejor lo ve
+            for (int h = 0; h < 3; h++) rgb[h] += peso * col[h]; suma += peso;
+        }
+        if (suma > 1e-12f) for (int h = 0; h < 3; h++) rgb[h] /= suma;
+        return suma > 1e-12f ? mejor : 0;
+    }
+
+    void hornear(MoldeModelo &m) {
+        profundidades(); prepararFotos(); normalesSuaves();
+        size_t nv = pos.size();
+        // Color por vértice; lo que nadie ve toma el de alrededor siguiendo la superficie.
+        std::vector<V3> cv(nv); std::vector<float> fv(nv);
+        for (size_t i = 0; i < nv; i++) { float c[3]; fv[i] = colorEn(pos[i], suaves[i], c); cv[i] = {c[0], c[1], c[2]}; }
+        std::vector<uint8_t> ok(nv); std::vector<uint32_t> ola; const float bien = 0.04f;
+        for (size_t i = 0; i < nv; i++) ok[i] = fv[i] >= bien;
+        std::vector<V3> s(nv); std::vector<float> w(nv);
+        std::vector<uint8_t> lleno = ok;
+        auto pasada = [&](bool soloNuevos) {
+            std::fill(s.begin(), s.end(), V3{}); std::fill(w.begin(), w.end(), 0.f);
+            for (size_t i = 0; i < idx.size(); i += 3) for (int e = 0; e < 3; e++) { uint32_t a = idx[i + e], b = idx[i + (e + 1) % 3]; if (lleno[a]) { s[b] = s[b] + cv[a]; w[b]++; } if (lleno[b]) { s[a] = s[a] + cv[b]; w[a]++; } }
+            size_t cambios = 0;
+            for (size_t i = 0; i < nv; i++) if (!ok[i] && w[i] > 0 && (!soloNuevos || !lleno[i])) { cv[i] = s[i] * (1 / w[i]); if (!lleno[i]) cambios++; lleno[i] = 1; }
+            return cambios;
+        };
+        while (pasada(true)) {}
+        for (int i = 0; i < 60; i++) pasada(false);
+
+        xatlas::Atlas *at = xatlas::Create(); xatlas::MeshDecl md;
+        md.vertexCount = (uint32_t)nv; md.vertexPositionData = pos.data(); md.vertexPositionStride = sizeof(V3); md.vertexNormalData = nor.data(); md.vertexNormalStride = sizeof(V3);
+        md.indexCount = (uint32_t)idx.size(); md.indexData = idx.data(); md.indexFormat = xatlas::IndexFormat::UInt32;
+        int A = std::min(8192, std::max(512, op.atlas));
+        xatlas::ChartOptions co; co.maxIterations = 1; co.maxCost = 3.0f; co.normalDeviationWeight = 1.5f;
+        xatlas::PackOptions po; po.resolution = (uint32_t)A; po.padding = 4; po.bilinear = true;
+        bool bien2 = xatlas::AddMesh(at, md) == xatlas::AddMeshError::Success;
+        if (bien2) xatlas::Generate(at, co, po);
+        if (!bien2 || !at->meshCount || !at->width || !at->height) { xatlas::Destroy(at); return; }
+        const xatlas::Mesh &x = at->meshes[0]; origen.clear();
+        for (uint32_t i = 0; i < x.vertexCount; i++) {
+            const xatlas::Vertex &v = x.vertexArray[i]; origen.push_back(v.xref); m.pos.push_back(pos[v.xref]); m.nor.push_back(nor[v.xref]);
+            m.uv.push_back(v.uv[0] / at->width); m.uv.push_back(v.uv[1] / at->height);
+        }
+        m.idx.assign(x.indexArray, x.indexArray + x.indexCount); xatlas::Destroy(at);
+
+        m.A = A; m.atlas.assign((size_t)A * A * 4, 0); size_t T = m.idx.size() / 3;
+        std::atomic<size_t> sig{0}; std::vector<std::thread> hilos; int nh = std::max(1, std::min(6, (int)std::thread::hardware_concurrency()));
+        auto tarea = [&] {
+            for (size_t t0; (t0 = sig.fetch_add(512)) < T;) for (size_t t = t0; t < std::min(T, t0 + 512); t++) {
+                float u[3], v[3]; uint32_t q[3]; for (int i = 0; i < 3; i++) { q[i] = m.idx[t * 3 + i]; u[i] = m.uv[q[i] * 2] * A - 0.5f; v[i] = m.uv[q[i] * 2 + 1] * A - 0.5f; }
+                float ar = (u[1] - u[0]) * (v[2] - v[0]) - (u[2] - u[0]) * (v[1] - v[0]); if (std::abs(ar) < 1e-9f) continue;
+                int x0 = std::max(0, (int)std::floor(std::min({u[0], u[1], u[2]}))), x1 = std::min(A - 1, (int)std::ceil(std::max({u[0], u[1], u[2]})));
+                int y0 = std::max(0, (int)std::floor(std::min({v[0], v[1], v[2]}))), y1 = std::min(A - 1, (int)std::ceil(std::max({v[0], v[1], v[2]})));
+                for (int yy = y0; yy <= y1; yy++) for (int xx = x0; xx <= x1; xx++) {
+                    float a = ((u[1] - xx) * (v[2] - yy) - (u[2] - xx) * (v[1] - yy)) / ar, b = ((u[2] - xx) * (v[0] - yy) - (u[0] - xx) * (v[2] - yy)) / ar, c = 1 - a - b;
+                    if (a < -0.02f || b < -0.02f || c < -0.02f) continue;
+                    V3 p = m.pos[q[0]] * a + m.pos[q[1]] * b + m.pos[q[2]] * c, n = unidad(suaves[origen[q[0]]] * a + suaves[origen[q[1]]] * b + suaves[origen[q[2]]] * c);
+                    float col[3], f = colorEn(p, n, col), k = suave(bien * 0.5f, bien, f);
+                    V3 r = cv[origen[q[0]]] * a + cv[origen[q[1]]] * b + cv[origen[q[2]]] * c;
+                    uint8_t *o = &m.atlas[((size_t)yy * A + xx) * 4]; float rr[3] = {r.x, r.y, r.z};
+                    for (int h = 0; h < 3; h++) o[h] = (uint8_t)acota(col[h] * k + rr[h] * (1 - k) + 0.5f, 0, 255);
+                    o[3] = 255;
+                }
+            }
+        };
+        for (int i = 0; i < nh; i++) hilos.emplace_back(tarea); for (auto &h : hilos) h.join();
+        // Margen alrededor de cada pieza, para que no asomen costuras al alejarse.
+        for (int it = 0; it < 6; it++) {
+            std::vector<std::pair<size_t, std::array<uint8_t, 3>>> nuevos;
+            for (int y = 0; y < A; y++) for (int xx = 0; xx < A; xx++) { size_t i = ((size_t)y * A + xx) * 4; if (m.atlas[i + 3]) continue; int c = 0, z[3] = {0, 0, 0};
+                for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) { int X = xx + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= A || Y >= A) continue; const uint8_t *o = &m.atlas[((size_t)Y * A + X) * 4]; if (o[3]) { c++; for (int h = 0; h < 3; h++) z[h] += o[h]; } }
+                if (c) nuevos.push_back({i, {(uint8_t)(z[0] / c), (uint8_t)(z[1] / c), (uint8_t)(z[2] / c)}}); }
+            for (auto &q : nuevos) { memcpy(&m.atlas[q.first], q.second.data(), 3); m.atlas[q.first + 3] = 255; }
+        }
+        for (size_t i = 3; i < m.atlas.size(); i += 4) m.atlas[i] = 255;
     }
 
     void texturizar(MoldeModelo &m) {
@@ -955,7 +1144,8 @@ static MoldeModelo *construye(const MoldeVista *vs, int32_t n, const float *punt
     if (c->idx.empty()) return nullptr;
     c->vistasQueFaltan();
     auto m = std::make_unique<MoldeModelo>();
-    c->texturizar(*m);
+    c->hornear(*m);
+    if (m->idx.empty()) c->texturizar(*m);
     if (op.esqueleto) c->esqueleto(*m);
     c->aMetros(*m);
     return m.release();

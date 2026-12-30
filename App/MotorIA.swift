@@ -53,7 +53,36 @@ enum MotorIA {
         case .maxima: o.tokens = 2048; o.pasos = 50; o.guiaHasta = 1   // los ajustes del modelo original
         }
         o.semilla = semilla
-        return try TripoSG.generar(px: entrada(frente), carpeta: carpeta, opciones: o, parar: { parar.pedida }, progreso: progreso)
+        let v = try TripoSG.generar(px: entrada(frente), carpeta: carpeta, opciones: o, parar: { parar.pedida }, progreso: progreso)
+        guardarForma(v, clave(frente, calidad, semilla))
+        return v
+    }
+
+    // MARK: Última forma esculpida: permite rehacer el color, los huesos o el detalle sin volver a esculpir.
+
+    private static var carpetaForma: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("forma-1", isDirectory: true)
+    }
+    static func clave(_ f: Imagen, _ c: Calidad, _ semilla: UInt64) -> String {
+        var h = SHA256()
+        h.update(data: Data("\(f.ancho)x\(f.alto) \(c.rawValue) \(semilla) ".utf8))
+        f.px.withUnsafeBytes { h.update(bufferPointer: $0) }
+        return h.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+    static func hayForma(_ clave: String) -> Bool { FileManager.default.fileExists(atPath: carpetaForma.appendingPathComponent(clave).path) }
+
+    static func guardarForma(_ v: (valores: [Float], n: Int), _ clave: String) {
+        let fm = FileManager.default
+        try? fm.removeItem(at: carpetaForma)
+        try? fm.createDirectory(at: carpetaForma, withIntermediateDirectories: true)
+        let corto = v.valores.map { Float16(max(-20, min(20, $0))) }
+        try? corto.withUnsafeBytes { Data($0) }.write(to: carpetaForma.appendingPathComponent(clave), options: .atomic)
+    }
+    static func leerForma(_ clave: String) -> (valores: [Float], n: Int)? {
+        guard let d = try? Data(contentsOf: carpetaForma.appendingPathComponent(clave), options: .mappedIfSafe) else { return nil }
+        let total = d.count / 2, n = Int(cbrt(Double(total)).rounded())
+        guard n > 32, n * n * n == total, d.count == total * 2 else { return nil }
+        return (d.withUnsafeBytes { $0.bindMemory(to: Float16.self).map { Float($0) } }, n)
     }
 
     /// Igual que el código original: figura centrada en un cuadrado blanco con un 10 % de margen,

@@ -155,6 +155,10 @@ final class Taller: ObservableObject {
         let aj = ajustes, inicio = Date()
         var campo: (valores: [Float], n: Int)?
         if aj.usarIA && iaLista {
+            campo = await Task.detached(priority: .userInitiated) { MotorIA.leerForma(MotorIA.clave(frente, aj.calidad, aj.semilla)) }.value
+        }
+        let guardada = campo != nil
+        if aj.usarIA && iaLista && !guardada {
             let p = Parada(); parada = p
             ocupado = "Esculpiendo el personaje…\nTarda unos minutos. No salgas de la app."; avance = 0
             do {
@@ -177,14 +181,14 @@ final class Taller: ObservableObject {
         do {
             malla = try await Task.detached(priority: .userInitiated) { try Self.construir(usadas, pts, forma, aj) }.value
             let t = Int(Date().timeIntervalSince(inicio))
-            nota = (forma == nil ? "Hecho sin IA, solo con siluetas" : "TripoSG, calidad \(aj.calidad.rawValue.lowercased()), variante \(aj.semilla)") + ", en \(t / 60) min \(t % 60) s"
+            nota = (forma == nil ? "Hecho sin IA, solo con siluetas" : "TripoSG, calidad \(aj.calidad.rawValue.lowercased()), variante \(aj.semilla)" + (guardada ? ", con la forma ya esculpida" : "")) + ", en \(t / 60) min \(t % 60) s"
             return true
         } catch { self.error = error.localizedDescription; return false }
     }
 
     nonisolated private static func construir(_ vistas: [(Imagen, Int32)], _ pts: [Float], _ campo: (valores: [Float], n: Int)?, _ aj: Ajustes) throws -> Malla {
         let altoMax = vistas.map(\.0.alto).max() ?? 0
-        let op = MoldeOpciones(resolucion: campo == nil ? 288 : 384, triangulos: Int32(aj.triangulos), atlas: altoMax > 1150 ? 4096 : 2048, esqueleto: 1, altura: Float(aj.altura))
+        let op = MoldeOpciones(resolucion: campo == nil ? 288 : 512, triangulos: Int32(aj.triangulos), atlas: altoMax > 1150 ? 4096 : 2048, esqueleto: 1, altura: Float(aj.altura))
         let n = Int32(vistas.count), validos = pts.count == Int(MOLDE_NUM_PUNTOS) * 2
         let m = conVistas(vistas) { v -> OpaquePointer? in
             pts.withUnsafeBufferPointer { p in

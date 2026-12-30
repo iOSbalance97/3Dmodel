@@ -2,6 +2,7 @@
 
 - MLX: MIT, Apple Inc.
 - meshoptimizer: MIT, Arseny Kapoulkine (texto en Nucleo/terceros)
+- xatlas: MIT, Jonathan Young (texto en Nucleo/terceros)
 - stb_image_write: dominio público, Sean Barrett
 - TripoSG (código y pesos): MIT, VAST-AI-Research. Partes adaptadas de Diffusers: Apache 2.0, Hugging Face
 - DINOv2: Apache 2.0, Meta
